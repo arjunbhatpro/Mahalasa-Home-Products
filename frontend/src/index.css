@@ -1,0 +1,301 @@
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+    margin: 0;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+h1, h2, h3, h4, h5, h6 {
+    font-family: 'Outfit', sans-serif;
+}
+
+code {
+    font-family: source-code-pro, Menlo, Monaco, Consolas, "Courier New", monospace;
+}
+
+@layer base {
+    :root {
+        --background: 225.00 75.00% 6.27%;
+        --foreground: 220.00 37.50% 96.86%;
+        --card: 222.27 68.75% 12.55%;
+        --card-foreground: 220.00 37.50% 96.86%;
+        --popover: 221.79 68.29% 16.08%;
+        --popover-foreground: 220.00 37.50% 96.86%;
+        --primary: 187.98 85.65% 53.53%;
+        --primary-foreground: 225.00 75.00% 6.27%;
+        --secondary: 215.83 67.92% 20.78%;
+        --secondary-foreground: 206.44 100.00% 88.43%;
+        --muted: 221.79 68.29% 16.08%;
+        --muted-foreground: 218.33 32.73% 78.43%;
+        --accent: 214.40 61.98% 23.73%;
+        --accent-foreground: 220.00 37.50% 96.86%;
+        --destructive: 342.44 58.29% 41.37%;
+        --destructive-foreground: 340.00 100.00% 97.65%;
+        --border: 214.81 64.53% 39.80%;
+        --input: 213.00 51.02% 38.43%;
+        --ring: 187.98 85.65% 53.53%;
+        --chart-1: 187.98 85.65% 53.53%;
+        --chart-2: 210.34 89.69% 61.96%;
+        --chart-3: 256.31 88.03% 77.06%;
+        --chart-4: 161.71 66.13% 51.37%;
+        --chart-5: 326.36 82.50% 68.63%;
+        --radius: 0.75rem;
+    }
+}
+
+@layer base {
+    * {
+        @apply border-border;
+    }
+    body {
+        @apply bg-background text-foreground;
+    }
+}
+
+@layer base {
+    [data-debug-wrapper="true"] {
+        display: contents !important;
+    }
+
+    [data-debug-wrapper="true"] > * {
+        margin-left: inherit;
+        margin-right: inherit;
+        margin-top: inherit;
+        margin-bottom: inherit;
+        padding-left: inherit;
+        padding-right: inherit;
+        padding-top: inherit;
+        padding-bottom: inherit;
+        column-gap: inherit;
+        row-gap: inherit;
+        gap: inherit;
+        border-left-width: inherit;
+        border-right-width: inherit;
+        border-top-width: inherit;
+        border-bottom-width: inherit;
+        border-left-style: inherit;
+        border-right-style: inherit;
+        border-top-style: inherit;
+        border-bottom-style: inherit;
+        border-left-color: inherit;
+        border-right-color: inherit;
+        border-top-color: inherit;
+        border-bottom-color: inherit;
+    }
+}
+
+/* Mahalasa | midnight theme
+   Main background and card tones sampled from the supplied reference image.
+   The palette above also styles shared Radix controls, dialogs and menus. */
+:root {
+    color-scheme: dark;
+    --theme-midnight: #040a1c;
+    --theme-panel: #0a1736;
+    --theme-panel-raised: #0d1e45;
+    --theme-cyan: #23d3ee;
+    --theme-blue: #479df5;
+    --theme-violet: #ad91f8;
+    --theme-pink: #f16db7;
+    --theme-green: #31d5a3;
+    --theme-gold: #ffc329;
+    --theme-glow: 0 0 20px rgba(37, 111, 234, 0.13);
+}
+
+body {
+    background-color: var(--theme-midnight);
+    min-height: 100vh;
+}
+
+#root {
+    min-height: 100vh;
+}
+
+.theme-page {
+    background:
+        radial-gradient(ellipse 55% 38% at 95% 0%, rgba(83, 39, 163, .27), transparent 75%),
+        radial-gradient(ellipse 46% 40% at 100% 48%, rgba(21, 156, 192, .12), transparent 75%),
+        radial-gradient(ellipse 55% 42% at 0% 100%, rgba(33, 93, 178, .19), transparent 74%),
+        var(--theme-midnight);
+}
+
+.theme-gradient-text {
+    background-image: linear-gradient(100deg, var(--theme-cyan) 0%, var(--theme-blue) 32%, var(--theme-violet) 65%, var(--theme-pink) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+}
+
+.theme-header {
+    background: rgba(10, 23, 54, .96);
+    border-color: #245ba7;
+    box-shadow: 0 4px 24px rgba(8, 50, 116, .23);
+    backdrop-filter: blur(12px);
+}
+
+.theme-hero {
+    padding: clamp(1rem, 2vw, 2rem) 0;
+}
+
+.theme-hero-button {
+    min-height: 3rem;
+}
+
+.bg-card, .theme-feature-card {
+    border-color: #245ba7;
+    background-color: var(--theme-panel);
+    box-shadow: var(--theme-glow), inset 0 0 18px rgba(32, 84, 162, .08);
+}
+
+.theme-feature-card:hover, .group.bg-card:hover {
+    border-color: #479df5;
+    box-shadow: 0 0 24px rgba(35, 133, 231, .25);
+}
+
+.theme-primary-button {
+    background-image: linear-gradient(115deg, #23d3ee, #479df5);
+    color: #040a1c;
+    font-weight: 700;
+    box-shadow: 0 0 18px rgba(35, 211, 238, .22);
+    transition: filter .2s ease, box-shadow .2s ease;
+}
+
+.theme-primary-button:not(:disabled):hover {
+    filter: brightness(1.12);
+    box-shadow: 0 0 25px rgba(35, 211, 238, .38);
+}
+
+.theme-outline-button {
+    border-color: #3680d6;
+    color: #cdeaff;
+    background-color: rgba(13, 30, 69, .55);
+}
+
+.theme-outline-button:hover {
+    background-color: #163765;
+    color: #fff;
+    border-color: #23d3ee;
+}
+
+.theme-cyan { color: var(--theme-cyan); }
+.theme-violet { color: var(--theme-violet); }
+.theme-green { color: var(--theme-green); }
+.theme-gold { color: var(--theme-gold); }
+
+.theme-info {
+    background-color: #0b2a47;
+    border-color: #1d789d;
+}
+
+.theme-warning {
+    background-color: #30260f;
+    border-color: #a77b1a;
+}
+
+.theme-selected {
+    background-color: #0b2a47;
+    border-color: var(--theme-cyan);
+    box-shadow: 0 0 13px rgba(35, 211, 238, .12);
+}
+
+.theme-selected-success {
+    background-color: #0b3232;
+    border-color: var(--theme-green);
+}
+
+.theme-success-badge {
+    background: #113c38;
+    color: #52edb1;
+    border-color: #2eaa86;
+}
+
+.theme-warning-badge {
+    background: #ffc329;
+    color: #251900;
+}
+
+.theme-logout {
+    color: #ffe6ef;
+    background-color: #8d284b;
+    border: 1px solid #d45481;
+}
+
+.theme-logout:hover { background-color: #b0365d; }
+
+/* Native controls (including admin file uploads and product weight selectors). */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+textarea,
+select {
+    background-color: #0d1e45;
+    color: hsl(var(--foreground));
+    border-color: hsl(var(--input));
+}
+
+select option {
+    background-color: #0d1e45;
+    color: #f4f6fa;
+}
+
+input::file-selector-button {
+    color: #cdeaff;
+    background-color: #173762;
+    border-radius: 4px;
+    padding: 0 .5rem;
+    margin-right: .5rem;
+}
+
+input:focus-visible, textarea:focus-visible, select:focus-visible,
+button:focus-visible, a:focus-visible {
+    outline: 2px solid var(--theme-cyan);
+    outline-offset: 2px;
+}
+
+[role="dialog"] {
+    border: 1px solid #245ba7;
+    background-color: var(--theme-panel);
+    box-shadow: 0 0 36px rgba(37, 111, 234, .25);
+    width: calc(100% - 1.25rem);
+}
+
+[role="tablist"] {
+    border: 1px solid #245ba7;
+}
+
+[role="tab"][data-state="active"] {
+    background: #173762;
+    color: #23d3ee;
+    box-shadow: inset 0 -2px 0 #23d3ee;
+}
+
+thead {
+    background-color: #0d1e45;
+}
+
+thead th {
+    color: #a8c8eb;
+}
+
+.theme-footer {
+    padding: 1rem 1.5rem;
+    color: #a1b1ce;
+    font-size: .75rem;
+    text-align: center;
+    background-color: #040a1c;
+    border-top: 1px solid #1b3561;
+}
+
+@media (max-width: 639px) {
+    .theme-hero-button { width: 100%; }
+    .theme-header h1 { overflow-wrap: anywhere; }
+    [role="dialog"] { padding: 1rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .theme-primary-button { transition: none; }
+}
