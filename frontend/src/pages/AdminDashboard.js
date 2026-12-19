@@ -27,6 +27,10 @@ const AdminDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [showProductDialog, setShowProductDialog] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
+  const [savingProduct, setSavingProduct] = useState(false);
+  const [readingImage, setReadingImage] = useState(false);
+  const [migratingImages, setMigratingImages] = useState(false);
+  const embeddedProducts = products.filter(p => (p.images || []).some(image => typeof image === 'string' && image.trim().toLowerCase().startsWith('data:')));
   
   const [productForm, setProductForm] = useState({
     name: '',
@@ -73,9 +77,11 @@ const AdminDashboard = () => {
   const uploadImage = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 2*1024*1024) {toast.error('Choose JPG, PNG or WebP under 2 MB'); return;}
+    if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 10*1024*1024) {toast.error('Choose JPG, PNG or WebP up to 10 MB'); return;}
+    setReadingImage(true);
     const reader = new FileReader();
-    reader.onload = () => setProductForm(f => ({...f, images:[reader.result]}));
+    reader.onload = () => { setProductForm(f => ({...f, images:[reader.result]})); setReadingImage(false); };
+    reader.onerror = () => { toast.error('Could not read this image'); setReadingImage(false); };
     reader.readAsDataURL(file);
   };
   const saveOrder = async () => {
@@ -89,8 +95,30 @@ const AdminDashboard = () => {
     try {const response = await api.post(`/admin/orders/${id}/cancel`); fetchData(); toast.success(response.data.message || 'Order cancelled');}
     catch(e) {toast.error(e.response?.data?.detail || 'Cancellation failed');}
   };
+  const migrateExistingImages = async () => {
+    if (!embeddedProducts.length || migratingImages) return;
+    if (!window.confirm(`Move existing embedded images for ${embeddedProducts.length} product(s) to Cloudinary? Back up your database first. Product prices and stock will not change.`)) return;
+    setMigratingImages(true);
+    let moved = 0;
+    try {
+      for (const product of embeddedProducts) {
+        const { data } = await api.post(`/admin/products/${product.id}/migrate-images`);
+        moved += data.migrated;
+      }
+      toast.success(`Migrated ${moved} image(s) to Cloudinary`);
+    } catch (error) {
+      const detail = error.response?.data?.detail;
+      toast.error(`Moved ${moved} image(s). ${typeof detail === 'string' ? detail : 'Migration paused; retry after checking the backend.'}`);
+    } finally {
+      await fetchData();
+      setMigratingImages(false);
+    }
+  };
+
   const handleCreateProduct = async (e) => {
     e.preventDefault();
+    if (savingProduct || readingImage || migratingImages) return;
+    setSavingProduct(true);
     try {
       const payload = {name:productForm.name,description:productForm.description,images:productForm.images,price:Number(productForm.price),stock:Number(productForm.stock),available:productForm.available,coming_soon:productForm.coming_soon};
       if (productForm.weights?.trim()) payload.weight_options = productForm.weights.split(',').map(x=>Number(x.trim()));
@@ -98,10 +126,12 @@ const AdminDashboard = () => {
       else await api.post('/products',payload);
       toast.success(editingProduct ? 'Product updated successfully' : 'Product created successfully');
       setShowProductDialog(false);
-      setProductForm({ name: '', description: '', price: '', stock: '', images: [''] });
-      fetchData();
+      setProductForm({ name: '', description: '', price: '', stock: '', images: [] });
+      await fetchData();
     } catch (error) {
-      toast.error(error.response?.data?.detail || 'Failed to create product');
+      toast.error(typeof error.response?.data?.detail === 'string' ? error.response.data.detail : 'Failed to save product');
+    } finally {
+      setSavingProduct(false);
     }
   };
 
@@ -222,11 +252,12 @@ const AdminDashboard = () => {
 
           {/* Products Tab */}
           <TabsContent value="products" className="space-y-4">
-            <div className="flex justify-between items-center">
+            <div className="flex flex-wrap gap-3 justify-between items-center">
               <h2 className="text-2xl font-bold">Product Management</h2>
-              <Dialog open={showProductDialog} onOpenChange={setShowProductDialog}>
+              {embeddedProducts.length > 0 && <Button variant="outline" disabled={migratingImages || savingProduct || showProductDialog} onClick={migrateExistingImages}>{migratingImages ? 'Moving images…' : `Move existing images to Cloudinary (${embeddedProducts.length})`}</Button>}
+              <Dialog open={showProductDialog} onOpenChange={value => { if (!savingProduct && !readingImage) setShowProductDialog(value); }}>
                 <DialogTrigger asChild>
-                  <Button data-testid="add-product-btn" onClick={() => openProduct(null)}>
+                  <Button disabled={migratingImages} data-testid="add-product-btn" onClick={() => openProduct(null)}>
                     <Plus className="mr-2 h-4 w-4" />
                     Add Product
                   </Button>
@@ -279,7 +310,7 @@ const AdminDashboard = () => {
                       </div>
                     </div>
                     <div><Label>Weight options in kg (comma separated)</Label><Input value={productForm.weights || ''} onChange={e=>setProductForm({...productForm,weights:e.target.value})}/></div>
-                    <div><Label>Product image (max 2 MB)</Label><Input type="file" accept="image/jpeg,image/png,image/webp" onChange={uploadImage}/>{productForm.images?.[0] && <img className="h-24 object-contain" src={productForm.images[0]} alt="Preview"/>}<Button type="button" variant="outline" onClick={()=>setProductForm({...productForm,images:[]})}>Remove image</Button></div>
+                    <div><Label>Product image (max 10 MB / 24 MP)</Label><Input type="file" accept="image/jpeg,image/png,image/webp" disabled={savingProduct || readingImage} onChange={uploadImage}/><p className="text-xs text-muted-foreground">Optimized and stored in Cloudinary when you save the product.</p>{productForm.images?.[0] && <img className="h-24 object-contain" src={productForm.images[0]} alt="Preview"/>}<Button type="button" variant="outline" disabled={savingProduct || readingImage} onClick={()=>setProductForm({...productForm,images:[]})}>Remove image</Button></div>
                     <div>
                       <Label htmlFor="product-status">Product status</Label>
                       <select id="product-status" className="w-full border rounded-md p-2" value={productForm.coming_soon ? 'coming_soon' : productForm.available === false ? 'unavailable' : 'available'} onChange={e=>setProductForm(f=>({...f,available:e.target.value==='available',coming_soon:e.target.value==='coming_soon'}))}>
@@ -289,7 +320,7 @@ const AdminDashboard = () => {
                       </select>
                     </div>
                     <DialogFooter>
-                      <Button type="submit">Save Product</Button>
+                      <Button type="submit" disabled={savingProduct || readingImage || migratingImages}>{savingProduct ? "Saving product…" : readingImage ? "Reading image…" : "Save Product"}</Button>
                     </DialogFooter>
                   </form>
                 </DialogContent>
@@ -315,7 +346,7 @@ const AdminDashboard = () => {
                       <TableCell>{product.stock}</TableCell>
                       <TableCell>{product.coming_soon ? "Available Soon" : !product.available ? "Unavailable" : Number(product.stock) <= 0 ? "Out of stock" : "Available"}</TableCell>
                       <TableCell>
-                        <Button variant="outline" size="sm" onClick={()=>openProduct(product)}>Edit</Button>
+                        <Button variant="outline" size="sm" disabled={migratingImages} onClick={()=>openProduct(product)}>Edit</Button>
                         <Button
                           variant="destructive"
                           size="sm"
