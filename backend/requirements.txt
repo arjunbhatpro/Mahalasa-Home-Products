@@ -17,3 +17,5 @@ gunicorn
 flask
 flask-cors
 qrcode[pil]>=7.4,<9
+cloudinary>=1.41,<2
+Pillow>=10
