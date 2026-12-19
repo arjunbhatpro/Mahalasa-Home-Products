@@ -1,4 +1,4 @@
-import { itemTotal } from '../utils/pricing';
+import { itemTotal, quantityUnit, quantityStep } from '../utils/pricing';
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
@@ -88,7 +88,7 @@ const CartPage = () => {
                           {item.product?.description?.substring(0, 100)}...
                         </p>
                         <p className="text-xs text-muted-foreground mt-1">
-                          {item.quantity} {item.product?.piece_options?.length ? "pieces" : item.product?.unit}
+                          {item.quantity} {quantityUnit(item.product)}
                         </p>
                         <div className="flex items-center justify-between mt-3">
                           <span className="text-lg font-bold theme-cyan">
@@ -98,18 +98,18 @@ const CartPage = () => {
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => handleUpdateQuantity(item.product_id, item.quantity - (item.product?.weight_options?.[0] || item.product?.piece_options?.[0]?.pieces || 1))}
+                              onClick={() => handleUpdateQuantity(item.product_id, item.quantity - quantityStep(item.product))}
                               data-testid={`decrease-${item.product_id}`}
                             >
                               <Minus className="h-4 w-4" />
                             </Button>
                             <span className="w-20 text-center font-semibold" data-testid={`quantity-${item.product_id}`}>
-                              {item.quantity} {item.product?.piece_options?.length ? "pieces" : item.product?.unit}
+                              {item.quantity} {quantityUnit(item.product)}
                             </span>
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => handleUpdateQuantity(item.product_id, item.quantity + (item.product?.weight_options?.[0] || item.product?.piece_options?.[0]?.pieces || 1))}
+                              onClick={() => handleUpdateQuantity(item.product_id, item.quantity + quantityStep(item.product))}
                               disabled={item.quantity >= item.product?.stock}
                               data-testid={`increase-${item.product_id}`}
                             >
@@ -143,7 +143,7 @@ const CartPage = () => {
                     {cart.items.map((item) => (
                       <div key={item.product_id} className="flex justify-between text-sm">
                         <span className="text-muted-foreground">
-                          {item.product?.name} x {item.quantity} {item.product?.piece_options?.length ? "pieces" : item.product?.unit}
+                          {item.product?.name} x {item.quantity} {quantityUnit(item.product)}
                         </span>
                         <span className="font-semibold">
                           ₹{itemTotal(item).toFixed(2)}

@@ -1,4 +1,4 @@
-import { itemTotal } from '../utils/pricing';
+import { itemTotal, quantityUnit } from '../utils/pricing';
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
@@ -246,7 +246,7 @@ const CheckoutPage = () => {
                   {cart.items.map((item) => (
                     <div key={item.product_id} className="flex justify-between text-sm">
                       <span className="text-muted-foreground">
-                        {item.product?.name} x {item.quantity} {item.product?.piece_options?.length ? "pieces" : item.product?.unit}
+                        {item.product?.name} x {item.quantity} {quantityUnit(item.product)}
                       </span>
                       <span className="font-semibold">
                         ₹{itemTotal(item).toFixed(2)}

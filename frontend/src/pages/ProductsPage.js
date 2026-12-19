@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../utils/api';
+import { quantityUnit } from '../utils/pricing';
 import { parseApiError } from '../utils/errorHandler';
 import { useCart } from '../context/CartContext';
 import { Button } from '../components/ui/button';
@@ -56,7 +57,7 @@ const ProductsPage = () => {
     const quantity = selectedQuantities[product.id] || product.weight_options?.[0] || product.piece_options?.[0]?.pieces || product.combo_options?.[0] || 1;
     const result = await addToCart(product.id, parseFloat(quantity));
     if (result.success) {
-      toast.success(`Added ${quantity} ${product.unit} to cart!`);
+      toast.success(`Added ${quantity} ${quantityUnit(product)} to cart!`);
     } else {
       toast.error(result.error);
     }
@@ -159,7 +160,7 @@ const ProductsPage = () => {
                         >
                           {product.weight_options?.map(weight => (
                             <option key={weight} value={weight}>
-                              {weight} kg
+                              {weight} {quantityUnit(product)}
                             </option>
                           ))}
                           {product.piece_options?.map(option => (
@@ -196,7 +197,7 @@ const ProductsPage = () => {
                     <Button
                       className="w-full"
                       onClick={() => handleAddToCart(product)}
-                      disabled={!product.available || product.stock === 0}
+                      disabled={!product.available || product.coming_soon || product.stock === 0}
                       data-testid={`add-to-cart-${product.id}`}
                     >
                       <Plus className="mr-2 h-4 w-4" />

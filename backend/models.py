@@ -1,5 +1,5 @@
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
-from typing import Optional, List
+from typing import Optional, List, Literal
 from datetime import datetime
 from enum import Enum
 
@@ -67,11 +67,17 @@ class ProductBase(BaseModel):
     images: List[str] = []
 
 class ProductCreate(ProductBase):
+    unit: Literal["kg", "nos", "litre", "combo"] = "kg"
+    piece_quantities: Optional[List[int]] = None
+    combo_options: Optional[List[int]] = None
     weight_options: Optional[List[float]] = None
     available: bool = True
     coming_soon: bool = False
 
 class ProductUpdate(BaseModel):
+    unit: Optional[Literal["kg", "nos", "litre", "combo"]] = None
+    piece_quantities: Optional[List[int]] = None
+    combo_options: Optional[List[int]] = None
     weight_options: Optional[List[float]] = None
     available: Optional[bool] = None
     coming_soon: Optional[bool] = None
@@ -79,7 +85,7 @@ class ProductUpdate(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
     price: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
-    stock: Optional[float] = Field(default=None, ge=0)
+    stock: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     images: Optional[List[str]] = None
 
 class ProductResponse(BaseModel):

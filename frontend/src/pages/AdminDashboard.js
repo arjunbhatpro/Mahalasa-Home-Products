@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import api from '../utils/api';
+import { isLegacyPack, isPerPiece, quantityUnit } from '../utils/pricing';
 import RazorpayTestPanel from '../components/RazorpayTestPanel';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -15,6 +16,18 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { toast } from 'sonner';
 import { Package, Users, ShoppingCart, LogOut, Plus, Edit, Trash2, Download, CheckCircle } from 'lucide-react';
+
+const newProductForm = () => ({ name: '', description: '', unitChoice: 'kg', price: '', stock: '', images: [], weights: '0.25, 0.5, 1', pieces: '25, 50, 75, 100', combos: '1', available: true, coming_soon: false });
+const choiceFor = (product) => {
+  if (isLegacyPack(product)) return 'legacy';
+  const unit = String(product?.unit || 'kg').toLowerCase();
+  if (isPerPiece(product)) return 'nos';
+  if (['litre', 'litres', 'liter', 'liters', 'l'].includes(unit)) return 'litre';
+  if (unit === 'combo' || product?.combo_options?.length) return 'combo';
+  return 'kg';
+};
+const choiceLabel = {kg: 'kg', nos: 'nos', litre: 'litre', combo: 'combo'};
+const splitOptions = value => value.split(',').map(x => x.trim()).filter(Boolean).map(Number);
 
 const AdminDashboard = () => {
   const { user, logout } = useAuth();
@@ -32,13 +45,7 @@ const AdminDashboard = () => {
   const [migratingImages, setMigratingImages] = useState(false);
   const embeddedProducts = products.filter(p => (p.images || []).some(image => typeof image === 'string' && image.trim().toLowerCase().startsWith('data:')));
   
-  const [productForm, setProductForm] = useState({
-    name: '',
-    description: '',
-    price: '',
-    stock: '',
-    images: ['https://images.unsplash.com/photo-1606741965509-717b9fdd6549?crop=entropy&cs=srgb&fm=jpg&q=85']
-  });
+  const [productForm, setProductForm] = useState(newProductForm);
 
   useEffect(() => {
     if (!user || user.role !== 'admin') {
@@ -71,8 +78,25 @@ const AdminDashboard = () => {
   const [busy, setBusy] = useState(false);
   const openProduct = (p) => {
     setEditingProduct(p);
-    setProductForm(p ? {...p, weights: (p.weight_options || []).join(', ')} : {name:'',description:'',price:'',stock:'',images:[],weights:'0.25, 0.5, 1',available:true,coming_soon:false});
+    setProductForm(p ? {
+      ...newProductForm(), ...p, unitChoice: choiceFor(p),
+      weights: (p.weight_options || (choiceFor(p) === 'litre' ? [1] : [0.25, 0.5, 1])).join(', '),
+      pieces: isPerPiece(p) ? (p.piece_options || []).map(o => o.pieces).join(', ') || '25, 50, 75, 100' : '25, 50, 75, 100',
+      combos: (p.combo_options || [1]).join(', ')
+    } : newProductForm());
     setShowProductDialog(true);
+  };
+  const changeUnit = (unitChoice) => {
+    setProductForm(f => {
+      if (unitChoice === f.unitChoice) return f;
+      if (unitChoice === 'legacy' && isLegacyPack(editingProduct)) return {...f, unitChoice, price: editingProduct.price, stock: editingProduct.stock};
+      if (f.unitChoice === 'legacy' && unitChoice === 'nos') {
+        const pack = editingProduct?.piece_options?.[0];
+        const rate = pack?.pieces ? Number(pack.price) / Number(pack.pieces) : '';
+        return {...f, unitChoice, price: rate === '' ? '' : rate.toFixed(2), pieces: '25, 50, 75, 100'};
+      }
+      return {...f, unitChoice, price: '', stock: '', weights: unitChoice === 'litre' ? '1' : '0.25, 0.5, 1', pieces: '25, 50, 75, 100', combos: '1'};
+    });
   };
   const uploadImage = async (e) => {
     const file = e.target.files?.[0];
@@ -120,13 +144,27 @@ const AdminDashboard = () => {
     if (savingProduct || readingImage || migratingImages) return;
     setSavingProduct(true);
     try {
-      const payload = {name:productForm.name,description:productForm.description,images:productForm.images,price:Number(productForm.price),stock:Number(productForm.stock),available:productForm.available,coming_soon:productForm.coming_soon};
-      if (productForm.weights?.trim()) payload.weight_options = productForm.weights.split(',').map(x=>Number(x.trim()));
+      const payload = {name:productForm.name,description:productForm.description,images:productForm.images,stock:Number(productForm.stock),available:productForm.available,coming_soon:productForm.coming_soon};
+      const choice = productForm.unitChoice;
+      if (choice !== 'legacy') {
+        payload.unit = choice;
+        payload.price = Number(productForm.price);
+        if (choice === 'nos') payload.piece_quantities = splitOptions(productForm.pieces);
+        else if (choice === 'combo') payload.combo_options = splitOptions(productForm.combos);
+        else payload.weight_options = splitOptions(productForm.weights);
+        const options = payload.piece_quantities || payload.combo_options || payload.weight_options;
+        if (!options.length || options.some(q => !Number.isFinite(q) || q <= 0) || new Set(options).size !== options.length) {
+          toast.error('Enter distinct positive quantity options.'); return;
+        }
+        if (choice === 'nos' && options.some(q => q % 25 !== 0)) {toast.error('Piece quantities must be multiples of 25.'); return;}
+        if (choice === 'combo' && options.some(q => !Number.isInteger(q))) {toast.error('Combo quantities must be whole numbers.'); return;}
+        if (editingProduct && isLegacyPack(editingProduct) && choice === 'nos' && !window.confirm('Replace existing pack prices with the new single-piece rate and selected pack sizes?')) return;
+      }
       if (editingProduct) await api.put(`/products/${editingProduct.id}`,payload);
       else await api.post('/products',payload);
       toast.success(editingProduct ? 'Product updated successfully' : 'Product created successfully');
       setShowProductDialog(false);
-      setProductForm({ name: '', description: '', price: '', stock: '', images: [] });
+      setProductForm(newProductForm());
       await fetchData();
     } catch (error) {
       toast.error(typeof error.response?.data?.detail === 'string' ? error.response.data.detail : 'Failed to save product');
@@ -285,31 +323,45 @@ const AdminDashboard = () => {
                         required
                       />
                     </div>
+                    <div>
+                      <Label htmlFor="product-unit">Sell by</Label>
+                      <select id="product-unit" className="w-full border rounded-md p-2 bg-background" value={productForm.unitChoice} onChange={e=>changeUnit(e.target.value)} disabled={savingProduct}>
+                        {isLegacyPack(editingProduct) && <option value="legacy">Existing pack pricing (keep)</option>}
+                        <option value="kg">Kilograms (kg)</option>
+                        <option value="nos">Numbers / pieces (nos)</option>
+                        <option value="litre">Litres</option>
+                        <option value="combo">Combo packs</option>
+                      </select>
+                      {productForm.unitChoice === 'legacy' && <p className="text-xs text-muted-foreground">Existing pack prices are protected. Choose Numbers / pieces to set a new rate per piece.</p>}
+                    </div>
                     <div className="grid grid-cols-2 gap-4">
                       <div>
-                        <Label htmlFor="price">Price (₹)</Label>
+                        <Label htmlFor="price">{productForm.unitChoice === 'legacy' ? 'Existing pack price (₹)' : `Rate (₹ / ${choiceLabel[productForm.unitChoice]})`}</Label>
                         <Input
                           id="price"
                           min="0"
                           type="number"
                           step="0.01"
+                          readOnly={productForm.unitChoice === 'legacy'}
                           value={productForm.price}
                           onChange={(e) => setProductForm({ ...productForm, price: e.target.value })}
                           required
                         />
                       </div>
                       <div>
-                        <Label htmlFor="stock">Stock</Label>
+                        <Label htmlFor="stock">Stock ({productForm.unitChoice === 'legacy' ? 'nos' : choiceLabel[productForm.unitChoice]})</Label>
                         <Input
                           id="stock"
-                          type="number" step="any" min="0"
+                          type="number" step={['nos','legacy','combo'].includes(productForm.unitChoice) ? '1' : 'any'} min="0"
                           value={productForm.stock}
                           onChange={(e) => setProductForm({ ...productForm, stock: e.target.value })}
                           required
                         />
                       </div>
                     </div>
-                    <div><Label>Weight options in kg (comma separated)</Label><Input value={productForm.weights || ''} onChange={e=>setProductForm({...productForm,weights:e.target.value})}/></div>
+                    {['kg','litre'].includes(productForm.unitChoice) && <div><Label>Quantity options ({choiceLabel[productForm.unitChoice]}, comma separated)</Label><Input required value={productForm.weights || ''} onChange={e=>setProductForm({...productForm,weights:e.target.value})}/></div>}
+                    {productForm.unitChoice === 'nos' && <div><Label>Piece pack sizes (multiples of 25)</Label><Input required value={productForm.pieces} onChange={e=>setProductForm({...productForm,pieces:e.target.value})}/><p className="text-xs text-muted-foreground">For example, 25, 50, 75, 100. Pack price = rate per nos × quantity.</p>{Number(productForm.price) >= 0 && productForm.price !== '' && <p className="text-sm font-medium">25 nos = ₹{(Number(productForm.price)*25).toFixed(2)}</p>}</div>}
+                    {productForm.unitChoice === 'combo' && <div><Label>Combo quantity options (comma separated)</Label><Input required value={productForm.combos} onChange={e=>setProductForm({...productForm,combos:e.target.value})}/></div>}
                     <div><Label>Product image (max 10 MB / 24 MP)</Label><Input type="file" accept="image/jpeg,image/png,image/webp" disabled={savingProduct || readingImage} onChange={uploadImage}/><p className="text-xs text-muted-foreground">Optimized and stored in Cloudinary when you save the product.</p>{productForm.images?.[0] && <img className="h-24 object-contain" src={productForm.images[0]} alt="Preview"/>}<Button type="button" variant="outline" disabled={savingProduct || readingImage} onClick={()=>setProductForm({...productForm,images:[]})}>Remove image</Button></div>
                     <div>
                       <Label htmlFor="product-status">Product status</Label>
@@ -342,8 +394,8 @@ const AdminDashboard = () => {
                   {products.map((product) => (
                     <TableRow key={product.id}>
                       <TableCell className="font-medium">{product.name}</TableCell>
-                      <TableCell>₹{product.price}</TableCell>
-                      <TableCell>{product.stock}</TableCell>
+                      <TableCell>₹{product.price} / {product.unit || 'kg'}</TableCell>
+                      <TableCell>{product.stock} {quantityUnit(product)}</TableCell>
                       <TableCell>{product.coming_soon ? "Available Soon" : !product.available ? "Unavailable" : Number(product.stock) <= 0 ? "Out of stock" : "Available"}</TableCell>
                       <TableCell>
                         <Button variant="outline" size="sm" disabled={migratingImages} onClick={()=>openProduct(product)}>Edit</Button>

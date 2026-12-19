@@ -51,11 +51,15 @@ def priced_item(product, quantity, price=None):
     unit = normalized_unit(product)
     if unit in ('pieces', 'combo') and qty != qty.to_integral_value():
         raise HTTPException(400, f"{product['name']}: enter a whole number of {unit}")
+    # Canonical nos products store one-piece rates, with quantities in 25-piece blocks.
+    per_piece = unit == 'pieces' and str(product.get('unit') or '').strip().lower() == 'nos'
+    if per_piece and qty % PIECE_BLOCK != 0:
+        raise HTTPException(400, f"{product['name']}: select multiples of 25 pieces")
     # Preserve the existing catalog's fixed piece packs and their tier prices.
     if price is None:
         price = number(product['price'], 'price')
         options = product.get('piece_options') or []
-        if options:
+        if options and not per_piece:
             base = options[0]
             pack_size = number(base['pieces'], 'piece pack size')
             if pack_size <= 0 or qty % pack_size != 0:

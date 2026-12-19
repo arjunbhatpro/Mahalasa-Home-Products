@@ -25,7 +25,10 @@ from invoice_generator import generate_invoice_pdf
 from database import db, initialize, close, transaction
 from razorpay_demo import router as razorpay_demo_router
 from manual_upi import router as manual_upi_router, merchant_upi
-from courier import order_totals, priced_item
+from courier import order_totals, priced_item, normalized_unit
+from product_catalog import prepare_product_update
+from sqlalchemy import select
+from database import cart_items, order_items, orders
 from product_images import is_embedded_image, persist_product_images
 
 # Create the main app
@@ -260,17 +263,10 @@ async def get_product(product_id: str):
         raise HTTPException(status_code=404, detail="Product not found")
     return product
 
-def validate_weights(data):
-    import math
-    options = data.get("weight_options")
-    if options is not None and (not options or any(not math.isfinite(x) or x <= 0 for x in options) or len(set(options)) != len(options)):
-        raise HTTPException(400, "Weight options must be distinct positive kilograms")
-
 @api_router.post("/products", response_model=ProductResponse)
 async def create_product(product: ProductCreate, admin: dict = Depends(get_admin_user)):
     """Create new product (admin only)"""
-    product_dict = product.model_dump()
-    validate_weights(product_dict)
+    product_dict = prepare_product_update(product.model_dump())
     product_dict["images"] = await persist_product_images(product_dict.get("images", []))
     product_dict["id"] = str(uuid.uuid4())
     product_dict["created_at"] = datetime.now(timezone.utc).isoformat()
@@ -282,24 +278,31 @@ async def create_product(product: ProductCreate, admin: dict = Depends(get_admin
 @api_router.put("/products/{product_id}", response_model=ProductResponse)
 async def update_product(product_id: str, product_update: ProductUpdate, admin: dict = Depends(get_admin_user)):
     """Update product (admin only)"""
-    update_data = {k: v for k, v in product_update.model_dump().items() if v is not None}
-    validate_weights(update_data)
-    if not await db.products.get({"id": product_id}):
+    partial = product_update.model_dump(exclude_none=True, exclude_unset=True)
+    initial = await db.products.get({"id": product_id})
+    if not initial:
         raise HTTPException(404, "Product not found")
-    if "images" in update_data:
-        update_data["images"] = await persist_product_images(update_data["images"])
-    update_data["updated_at"] = datetime.now(timezone.utc).isoformat()
-    
-    result = await db.products.change(
-        {"id": product_id},
-        values=update_data
-    )
-    
-    if result.matched_count == 0:
-        raise HTTPException(status_code=404, detail="Product not found")
-    
-    product = await db.products.get({"id": product_id})
-    return product
+    prepare_product_update(partial, initial)
+    if "images" in partial:
+        partial["images"] = await persist_product_images(partial["images"])
+    async with transaction() as conn:
+        current = await db.products.get({"id": product_id}, lock=True)
+        if not current:
+            raise HTTPException(404, "Product not found")
+        update_data = prepare_product_update(partial, current)
+        new_unit = normalized_unit({**current, **update_data})
+        if normalized_unit(current) != new_unit:
+            # Prevent reinterpreting an existing kg order/cart as a piece order or vice versa.
+            active_order = await conn.execute(select(order_items.c.id).join(orders, orders.c.id == order_items.c.order_id).where(
+                order_items.c.product_id == product_id,
+                orders.c.order_status.in_(["pending", "confirmed", "payment_verified", "shipped"])
+            ).limit(1))
+            active_cart = await conn.execute(select(cart_items.c.id).where(cart_items.c.product_id == product_id).limit(1))
+            if active_order.first() or active_cart.first():
+                raise HTTPException(409, "This product is in a cart or active order. Create a new product with the new unit, or wait until those carts and orders are cleared.")
+        update_data["updated_at"] = datetime.now(timezone.utc).isoformat()
+        await db.products.change({"id": product_id}, values=update_data)
+        return await db.products.get({"id": product_id})
 
 @api_router.post("/admin/products/{product_id}/migrate-images")
 async def migrate_product_images(product_id: str, admin: dict = Depends(get_admin_user)):
