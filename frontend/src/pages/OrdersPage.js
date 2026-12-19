@@ -223,6 +223,10 @@ const OrdersPage = () => {
                       ))}
                     </div>
 
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">Courier charge</span>
+                      <span>₹{Number(order.courier_charge || 0).toFixed(2)}</span>
+                    </div>
                     {/* Total */}
                     <div className="flex justify-between items-center pt-4 border-t">
                       <span className="text-lg font-semibold">Total</span>

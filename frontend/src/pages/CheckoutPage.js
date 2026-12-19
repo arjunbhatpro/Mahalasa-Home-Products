@@ -33,6 +33,26 @@ const CheckoutPage = () => {
     state: 'Karnataka'
   });
 
+  // A server-side quote uses stored product prices and units. A stale quote
+  // must never enable checkout after the customer changes state or quantity.
+  const quoteKey = JSON.stringify({
+    state: formData.state,
+    items: (cart.items || []).map(({ product_id, quantity }) => ({ product_id, quantity }))
+  });
+  const [quoteResult, setQuoteResult] = useState(null);
+  const activeQuote = quoteResult?.key === quoteKey ? quoteResult : null;
+  const quote = activeQuote?.data;
+  const quoteError = activeQuote?.error;
+  useEffect(() => {
+    let cancelled = false;
+    const request = JSON.parse(quoteKey);
+    if (!request.items.length) return undefined;
+    api.post('/orders/calculate-courier', request)
+      .then(({ data }) => { if (!cancelled) setQuoteResult({ key: quoteKey, data }); })
+      .catch(error => { if (!cancelled) setQuoteResult({ key: quoteKey, error: parseApiError(error) }); });
+    return () => { cancelled = true; };
+  }, [quoteKey]);
+
   const handleCreateOrder = async (e) => {
     e.preventDefault();
     
@@ -46,21 +66,13 @@ const CheckoutPage = () => {
       return;
     }
 
+    if (!quote) {
+      toast.error(quoteError || "Please wait for the courier calculation");
+      return;
+    }
     setLoading(true);
 
     try {
-      // Calculate courier charge
-      const courierResponse = await api.post('/orders/calculate-courier', {
-        state: formData.state,
-        items: cart.items.map(item => ({
-          product_name: item.product?.name,
-          quantity: item.quantity
-        })),
-        subtotal: cartTotal
-      });
-      
-      const courierCharge = courierResponse.data.courier_charge;
-
       // Create order
       const orderPayload = {
         items: cart.items.map(item => ({
@@ -70,7 +82,6 @@ const CheckoutPage = () => {
         shipping_address: formData.address,
         phone: formData.phone,
         state: formData.state,
-        courier_charge: courierCharge,
         payment_type: paymentType
       };
 
@@ -144,10 +155,11 @@ const CheckoutPage = () => {
                       {formData.state === 'Karnataka' && cartTotal < 350 ? 
                         'Courier charge: ₹30 (Karnataka, order < ₹350)' : 
                         formData.state !== 'Karnataka' ? 
-                        'Courier charges calculated based on weight' : 
+                        'Outside Karnataka: ₹60 per kg, ₹60 per litre and ₹25 per 25 pieces.' : 
                         'Free shipping for orders ≥ ₹350'
                       }
                     </p>
+                    <p className="text-xs text-muted-foreground">All states: minimum {quote?.minimum_kg ?? 1} kg across weight products, and piece products must total 25, 50, 75… pieces if included.</p>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="address">Shipping Address *</Label>
@@ -215,7 +227,7 @@ const CheckoutPage = () => {
                 type="submit"
                 className="w-full"
                 size="lg"
-                disabled={loading}
+                disabled={loading || !quote}
                 data-testid="place-order-btn"
               >
                 {loading ? 'Processing...' : paymentType === 'cod' ? 'Place Order' : 'Proceed to Payment'}
@@ -234,7 +246,7 @@ const CheckoutPage = () => {
                   {cart.items.map((item) => (
                     <div key={item.product_id} className="flex justify-between text-sm">
                       <span className="text-muted-foreground">
-                        {item.product?.name} x {item.quantity} {item.product?.unit}
+                        {item.product?.name} x {item.quantity} {item.product?.piece_options?.length ? "pieces" : item.product?.unit}
                       </span>
                       <span className="font-semibold">
                         ₹{itemTotal(item).toFixed(2)}
@@ -245,15 +257,22 @@ const CheckoutPage = () => {
                 <div className="border-t pt-4 space-y-2">
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Subtotal</span>
-                    <span className="font-semibold">₹{cartTotal.toFixed(2)}</span>
+                    <span className="font-semibold">₹{Number(quote?.subtotal ?? cartTotal).toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">Shipping</span>
-                    <span className="font-semibold theme-green">FREE</span>
+                    <span className="text-muted-foreground">Courier charge</span>
+                    <span className="font-semibold">{quote ? (quote.courier_charge === 0 ? "FREE" : `₹${Number(quote.courier_charge).toFixed(2)}`) : "—"}</span>
                   </div>
+                  {quote && formData.state !== 'Karnataka' && <div className="text-xs text-muted-foreground space-y-1">
+                    {quote.total_kg > 0 && <p>{quote.total_kg} kg: ₹{quote.weight_courier.toFixed(2)}</p>}
+                    {quote.total_pieces > 0 && <p>{quote.total_pieces} pieces: ₹{quote.piece_courier.toFixed(2)}</p>}
+                    {quote.other_courier > 0 && <p>Other products: ₹{quote.other_courier.toFixed(2)}</p>}
+                  </div>}
+                  {quoteError && <p role="alert" className="text-sm text-red-500">{quoteError} <button type="button" className="underline" onClick={() => navigate('/cart')}>Edit cart</button></p>}
+                  {!activeQuote && <p className="text-sm text-muted-foreground" role="status">Calculating courier charge…</p>}
                   <div className="flex justify-between text-lg font-bold pt-2 border-t">
                     <span>Total</span>
-                    <span className="theme-cyan">₹{cartTotal.toFixed(2)}</span>
+                    <span className="theme-cyan">{quote ? `₹${Number(quote.total).toFixed(2)}` : "—"}</span>
                   </div>
                 </div>
               </CardContent>

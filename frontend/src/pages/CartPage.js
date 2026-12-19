@@ -88,7 +88,7 @@ const CartPage = () => {
                           {item.product?.description?.substring(0, 100)}...
                         </p>
                         <p className="text-xs text-muted-foreground mt-1">
-                          {item.quantity} {item.product?.unit}
+                          {item.quantity} {item.product?.piece_options?.length ? "pieces" : item.product?.unit}
                         </p>
                         <div className="flex items-center justify-between mt-3">
                           <span className="text-lg font-bold theme-cyan">
@@ -104,7 +104,7 @@ const CartPage = () => {
                               <Minus className="h-4 w-4" />
                             </Button>
                             <span className="w-20 text-center font-semibold" data-testid={`quantity-${item.product_id}`}>
-                              {item.quantity} {item.product?.unit}
+                              {item.quantity} {item.product?.piece_options?.length ? "pieces" : item.product?.unit}
                             </span>
                             <Button
                               size="sm"
@@ -143,7 +143,7 @@ const CartPage = () => {
                     {cart.items.map((item) => (
                       <div key={item.product_id} className="flex justify-between text-sm">
                         <span className="text-muted-foreground">
-                          {item.product?.name} x {item.quantity} {item.product?.unit}
+                          {item.product?.name} x {item.quantity} {item.product?.piece_options?.length ? "pieces" : item.product?.unit}
                         </span>
                         <span className="font-semibold">
                           ₹{itemTotal(item).toFixed(2)}
@@ -151,9 +151,10 @@ const CartPage = () => {
                       </div>
                     ))}
                   </div>
+                  <p className="text-xs text-muted-foreground">Order minimum: 1 kg combined across weight products. Piece products must total at least 25 pieces in multiples of 25. Courier is calculated at checkout.</p>
                   <div className="border-t pt-4">
                     <div className="flex justify-between text-lg font-bold">
-                      <span>Total</span>
+                      <span>Subtotal</span>
                       <span className="theme-violet" data-testid="cart-total">
                         ₹{cartTotal.toFixed(2)}
                       </span>

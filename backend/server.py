@@ -9,6 +9,7 @@ from pathlib import Path
 from datetime import datetime, timezone, timedelta
 import uuid
 from typing import List, Optional
+from pydantic import BaseModel
 import io
 
 ROOT_DIR = Path(__file__).parent
@@ -24,6 +25,7 @@ from invoice_generator import generate_invoice_pdf
 from database import db, initialize, close, transaction
 from razorpay_demo import router as razorpay_demo_router
 from manual_upi import router as manual_upi_router, merchant_upi
+from courier import order_totals, priced_item
 
 # Create the main app
 app = FastAPI(title="ShopHub E-Commerce API", version="1.0.0")
@@ -347,46 +349,24 @@ async def clear_cart(current_user: dict = Depends(get_current_user)):
     await db.carts.remove({"user_id": current_user["id"]})
     return {"message": "Cart cleared successfully"}
 
+class CourierQuote(BaseModel):
+    state: str
+    items: List[CartItem]
+
 @api_router.post("/orders/calculate-courier")
-async def calculate_courier(request: dict):
-    """Calculate courier charges based on state and cart items"""
-    state = request.get("state", "")
-    cart_items = request.get("items", [])
-    subtotal = request.get("subtotal", 0)
-    
-    courier_charge = 0
-    
-    # Karnataka + total < 350 → ₹30
-    if state == "Karnataka" and subtotal < 350:
-        courier_charge = 30
-    
-    # Outside Karnataka: calculate based on items
-    elif state != "Karnataka":
-        for item in cart_items:
-            quantity = item.get("quantity", 0)
-            product_name = item.get("product_name", "")
-            
-            if quantity <= 0:
-                continue
-            
-            # Papad products have different courier charges
-            if "Papad" in product_name:
-                pieces = quantity  # Assuming quantity represents pieces for papad
-                if pieces <= 50:
-                    courier_charge += 20
-                elif pieces <= 100:
-                    courier_charge += 30
-                else:
-                    courier_charge += 40
-            else:
-                # Regular products: ₹50 per kg/unit
-                courier_charge += quantity * 50
-    
-    return {
-        "courier_charge": courier_charge,
-        "subtotal": subtotal,
-        "total": subtotal + courier_charge
-    }
+async def calculate_courier(request: CourierQuote, current_user: dict = Depends(get_current_user)):
+    """Quote the current catalog prices and shipping; never trust client prices/units."""
+    if not request.items or len({i.product_id for i in request.items}) != len(request.items):
+        raise HTTPException(400, "Order must contain distinct products")
+    details = []
+    for item in request.items:
+        product = await db.products.get({"id": item.product_id})
+        if not product or not product.get("available", True) or product.get("coming_soon"):
+            raise HTTPException(400, "A product is unavailable. Update your cart.")
+        if product["stock"] < item.quantity:
+            raise HTTPException(400, f"Insufficient stock for {product['name']}")
+        details.append(priced_item(product, item.quantity))
+    return order_totals(request.state, details)
 
 # ==================== ORDER ROUTES ====================
 
@@ -414,12 +394,13 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
     """Create new order"""
     if not order_data.items or len({i.product_id for i in order_data.items}) != len(order_data.items):
         raise HTTPException(400, "Order must contain distinct products")
+    if not order_data.shipping_address.strip() or not order_data.phone.strip() or not order_data.state.strip():
+        raise HTTPException(400, "Shipping address, phone and state are required")
     if order_data.payment_type.value == "upi" and not merchant_upi():
         raise HTTPException(503, "Direct UPI is not configured. Choose Cash on Delivery.")
     async with transaction():
         # Calculate total and get product details
         items_with_details = []
-        total_amount = 0
     
         for item in sorted(order_data.items, key=lambda i: i.product_id):
             product = await db.products.get({"id": item.product_id}, lock=True)
@@ -431,31 +412,10 @@ async def create_order(order_data: OrderCreate, current_user: dict = Depends(get
             if product["stock"] < item.quantity:
                 raise HTTPException(status_code=400, detail=f"Insufficient stock for {product['name']}")
         
-            # Calculate price based on product type
-            item_price = product["price"]
-        
-            # For piece-based products, find the correct price tier
-            if product.get("piece_options"):
-                options = product["piece_options"]
-                base = options[0]
-                if item.quantity % base["pieces"] != 0:
-                    raise HTTPException(400, "Invalid piece quantity")
-                option = next((o for o in options if o["pieces"] == item.quantity), base)
-                item_price = option["price"] / option["pieces"]
-        
-            item_total = item_price * item.quantity
-            total_amount += item_total
-        
-            items_with_details.append({
-                "product_id": item.product_id,
-                "product_name": product["name"],
-                "quantity": item.quantity,
-                "price": item_price,
-                "unit": product.get("unit", "unit")
-            })
-    
-        courier = await calculate_courier({"state": order_data.state, "items": items_with_details, "subtotal": total_amount})
-        total_amount = round(courier["total"], 2)
+            items_with_details.append(priced_item(product, item.quantity))
+
+        courier = order_totals(order_data.state, items_with_details)
+        total_amount = courier["total"]
         # Determine order status based on payment type
         payment_type = order_data.payment_type.value
     
@@ -546,18 +506,10 @@ async def edit_customer_order(order_id: str, data: OrderCreate, current_user: di
             if qty:
                 if not product.get("available", True) or product.get("coming_soon") or product["stock"] < delta:
                     raise HTTPException(400, f"Insufficient stock or unavailable: {product['name']}")
-                price = product["price"]
-                if product.get("piece_options"):
-                    options = product["piece_options"]
-                    base = options[0]
-                    if qty % base["pieces"] != 0:
-                        raise HTTPException(400, "Invalid piece quantity")
-                    option = next((o for o in options if o["pieces"] == qty), base)
-                    price = option["price"] / option["pieces"]
-                details.append({"product_id": pid, "product_name": product["name"], "quantity": qty, "price": price, "unit": product.get("unit", "unit")})
+                details.append(priced_item(product, qty))
             if delta:
                 await db.products.change({"id": pid}, increments={"stock": -delta})
-        courier = await calculate_courier({"state": data.state, "items": details, "subtotal": sum(i["price"] * i["quantity"] for i in details)})
+        courier = order_totals(data.state, details)
         await db.orders.change({"id": order_id}, values={"items": details, "shipping_address": data.shipping_address, "phone": data.phone, "state": data.state, "total_amount": round(courier["total"], 2), "courier_charge": courier["courier_charge"], "updated_at": datetime.now(timezone.utc).isoformat()})
         return await db.orders.get({"id": order_id})
 
@@ -572,8 +524,7 @@ async def admin_edit_order(order_id: str, data: dict, admin: dict = Depends(get_
         try:
             rows = data["items"]
             new = {r["product_id"]: (float(r["quantity"]), float(r["price"])) for r in rows}
-            courier = float(data["courier_charge"])
-            if not new or len(new) != len(rows) or not math.isfinite(courier) or courier < 0 or any(not math.isfinite(q) or not math.isfinite(p) or q <= 0 or p < 0 for q,p in new.values()): raise ValueError()
+            if not new or len(new) != len(rows) or any(not math.isfinite(q) or not math.isfinite(p) or q <= 0 or p < 0 for q,p in new.values()): raise ValueError()
         except (KeyError, TypeError, ValueError): raise HTTPException(400, "Invalid order values")
         old = {r["product_id"]: r["quantity"] for r in order["items"]}
         details = []
@@ -583,10 +534,10 @@ async def admin_edit_order(order_id: str, data: dict, admin: dict = Depends(get_
             delta = qty - old.get(pid,0)
             if not product or product["stock"] < delta: raise HTTPException(409, "Product missing or insufficient stock")
             if qty:
-                details.append(dict(product_id=pid, product_name=product["name"], quantity=qty, price=price, unit=product.get("unit","kg")))
+                details.append(priced_item(product, qty, price=price))
             await db.products.change({"id":pid}, increments={"stock":-delta})
-        total = round(sum(r["quantity"]*r["price"] for r in details)+courier,2)
-        await db.orders.change({"id":order_id}, values=dict(items=details,total_amount=total,courier_charge=courier,updated_at=datetime.now(timezone.utc).isoformat()))
+        totals = order_totals(order["state"], details)
+        await db.orders.change({"id":order_id}, values=dict(items=details,total_amount=totals["total"],courier_charge=totals["courier_charge"],updated_at=datetime.now(timezone.utc).isoformat()))
     return {"message":"Order updated"}
 
 @api_router.post("/admin/orders/{order_id}/cancel")
