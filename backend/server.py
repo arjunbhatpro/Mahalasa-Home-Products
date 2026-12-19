@@ -26,6 +26,7 @@ from database import db, initialize, close, transaction
 from razorpay_demo import router as razorpay_demo_router
 from manual_upi import router as manual_upi_router, merchant_upi
 from courier import order_totals, priced_item
+from product_images import is_embedded_image, persist_product_images
 
 # Create the main app
 app = FastAPI(title="ShopHub E-Commerce API", version="1.0.0")
@@ -270,6 +271,7 @@ async def create_product(product: ProductCreate, admin: dict = Depends(get_admin
     """Create new product (admin only)"""
     product_dict = product.model_dump()
     validate_weights(product_dict)
+    product_dict["images"] = await persist_product_images(product_dict.get("images", []))
     product_dict["id"] = str(uuid.uuid4())
     product_dict["created_at"] = datetime.now(timezone.utc).isoformat()
     product_dict["updated_at"] = datetime.now(timezone.utc).isoformat()
@@ -282,6 +284,10 @@ async def update_product(product_id: str, product_update: ProductUpdate, admin: 
     """Update product (admin only)"""
     update_data = {k: v for k, v in product_update.model_dump().items() if v is not None}
     validate_weights(update_data)
+    if not await db.products.get({"id": product_id}):
+        raise HTTPException(404, "Product not found")
+    if "images" in update_data:
+        update_data["images"] = await persist_product_images(update_data["images"])
     update_data["updated_at"] = datetime.now(timezone.utc).isoformat()
     
     result = await db.products.change(
@@ -294,6 +300,28 @@ async def update_product(product_id: str, product_update: ProductUpdate, admin: 
     
     product = await db.products.get({"id": product_id})
     return product
+
+@api_router.post("/admin/products/{product_id}/migrate-images")
+async def migrate_product_images(product_id: str, admin: dict = Depends(get_admin_user)):
+    """Move embedded legacy images to Cloudinary without changing other product fields."""
+    product = await db.products.get({"id": product_id})
+    if not product:
+        raise HTTPException(404, "Product not found")
+    original = product.get("images") or []
+    count = sum(is_embedded_image(value) for value in original)
+    if not count:
+        return {"migrated": 0}
+    updated = await persist_product_images(original)
+    # Upload outside the DB transaction, then lock and compare before changing only the URLs.
+    # This prevents a migration from overwriting a concurrently edited product image.
+    async with transaction():
+        latest = await db.products.get({"id": product_id}, lock=True)
+        if not latest:
+            raise HTTPException(404, "Product not found")
+        if (latest.get("images") or []) != original:
+            raise HTTPException(409, "Product images changed while migrating. Refresh and retry.")
+        await db.products.change({"id": product_id}, values={"images": updated, "updated_at": datetime.now(timezone.utc).isoformat()})
+    return {"migrated": count}
 
 @api_router.delete("/products/{product_id}")
 async def delete_product(product_id: str, admin: dict = Depends(get_admin_user)):
