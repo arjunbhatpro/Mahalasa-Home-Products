@@ -7,7 +7,11 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import IntegrityError
 
-url = os.getenv("DATABASE_URL") or URL.create("mysql+aiomysql", username=os.getenv("MYSQL_USER", "root"), password=os.getenv("MYSQL_PASSWORD", ""), host=os.getenv("MYSQL_HOST", "127.0.0.1"), port=int(os.getenv("MYSQL_PORT", "3306")), database=os.getenv("MYSQL_DATABASE", "mahalasa"), query={"charset":"utf8mb4"})
+from db_config import mysql_env
+
+url = (os.getenv("DATABASE_URL") or "").strip() or URL.create(
+    "mysql+aiomysql", **mysql_env(), query={"charset": "utf8mb4"}
+)
 engine = create_async_engine(url, pool_pre_ping=True)
 metadata = MetaData()
 def s(name, n=255, **kw): return Column(name, String(n), **kw)
